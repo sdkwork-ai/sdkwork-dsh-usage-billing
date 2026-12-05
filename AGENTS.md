@@ -115,3 +115,43 @@ in-process DSH host 又不带桌面运行时（UI 组件加载不全）。双层
 - **体积现状（2026-11-18）**：`lib/client.js` = 380,854 字节（371.9 KiB），自设强线 500 KiB（余量 128.1 KiB）；每次发布仍须实测并记录增量，不为压数字牺牲可靠性或引入动态执行。**目录数据只随 node 半发布**（`lib/index.js` 397,542 字节，不设门禁），不进 client bundle。
 - **已接入的宿主能力（均为特性探测 + 降级）**：会话跳转（`ctx.uiWorkspace.openSession` 新代 / `ctx.sessions.open` 老代，见 `src/client/session-navigation.ts`）、`/usage` 对话内命令（`ctx.commandUi.register`，见 `src/client/usage-command.ts`）、低谷任务队列（`sessionController`，见 `src/task-queue.ts`）。取服务一律走 `ctx.get()`（免 inject）——老宿主没有这些服务，声明成注入依赖会挂起等它、卡住整个 web 启动。
 - **DSH Community Market 目录（Path A）**：`catalog/catalog-source.json` + `catalog/v1/plugins.json`，由 `.github/workflows/pages.yml` 发到 GitHub Pages；本地/CI 用 `node scripts/check-catalog.mjs` 校验（strict schema：多余字段会让整个来源被市场拒收）。发布时序：**先 npm publish 精确版本，再并入 main 触发 Pages**——目录指向未发布版本时市场安装会 fail-closed（预期行为）。
+
+<!-- SDKWORK-TENANT-IDENTITY-STANDARD: v1 -->
+## Tenant Identity Is Server-Resolved (API_SPEC §10, FRONTEND_SPEC §6)
+
+The caller's tenant and organization are resolved by the server from the verified credential.
+A client does not choose them.
+
+- A client MUST NOT supply `tenantId`, `organizationId`, `tenant_id`, `organization_id`,
+  `X-Tenant-Id`, or an equivalent value to identify **the caller's own** tenant or organization.
+  Ordinary business traffic is authenticated by `Authorization` and `Access-Token` alone; the
+  server resolves ambient scope from those credentials. Passing the caller's own tenant id is a
+  defect even when the server would verify it, because it creates a second tenant authority that
+  disagrees across surfaces — a desktop WebView and a browser tab hold separate token stores — and
+  then fails closed for reasons unrelated to the request.
+- A client MUST NOT decode a JWT to obtain `tenant_id`, `organization_id`, `user_id`, or any
+  authorization-bearing claim and send it as request context. A tenant value the server
+  *projected* into a session response MAY be read for display, but it is not a credential.
+- The only permitted client-supplied tenant and organization ids are **target** ids of an
+  administration operation: tenant or organization CRUD, cross-tenant membership, installation or
+  application provisioning, or an organization-scoped business resource the caller is explicitly
+  authorized to act in. Those operations are `backend-admin` or platform scoped, declare a
+  platform/cross-tenant permission, and are verified server-side; a caller lacking the permission
+  is rejected with `40301`/`40303`, never silently defaulted to a scope.
+- When a client cannot resolve a tenant projection, it MUST still send the request with its
+  credential and let the server resolve scope or reject it. A client-side throw before dispatch is
+  a defect: it makes routing, account-group selection, and mock accounts unreachable and surfaces
+  as "the request was never sent".
+
+Authority: `../../../sdkwork-specs/API_SPEC.md` section 10, `../../../sdkwork-specs/FRONTEND_SPEC.md` section 6.
+
+Verification (from the repository root):
+
+```bash
+node ../../../sdkwork-specs/tools/check-api-operation-patterns.mjs --workspace .
+node ../../../sdkwork-specs/tools/sync-agent-tenant-identity-standard.mjs --root . --check
+```
+
+The first fails when a protected contract declares a current-tenant selector; the second fails
+when this block is out of date.
+<!-- /SDKWORK-TENANT-IDENTITY-STANDARD: v1 -->
