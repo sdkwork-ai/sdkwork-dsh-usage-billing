@@ -767,11 +767,25 @@ body {
 
 /* ── Dashboard modal ────────────────────────────────────────────────── */
 
+/* 弹窗尺寸：占屏幕 80% × 80%。宿主 Modal 的 .dialog 自带 `width: min(380px, 100%)`
+   与 24px 底部内边距，都是单类选择器——插件样式与宿主样式谁后生效取决于模块
+   加载顺序，靠声明顺序压不住（宿主 380px 会把仪表盘挤成竖排版：Tab 标签逐字
+   换行、页面只能横向滚）。这里用插件自己的弹窗钩子类 `dsh-billing-modal`
+   （与遮罩加深规则、动效作用域守卫同一契约）组成复合选择器，稳压宿主单类规则。
+   高度与内边距一并接管：宿主 24px 底部内边距会在页脚下方留一条空带。 */
+.dashboardModal:global(.dsh-billing-modal) {
+  width: 80vw;
+  /* 固定高度（不是 max-height）：切 Tab 时弹窗大小不变，避免高度随内容跳动。 */
+  height: 80vh;
+  /* 极小视口下别顶出宿主遮罩的 24px 留白（80% < 100% - 48px 时两者一致）。 */
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  gap: 0;
+}
+
 /* 实底弹窗：强描边 + --ds-shadow-2，向设计「modal」的干净浅底卡片看齐（radius-16）。 */
 .dashboardModal {
-  width: min(760px, calc(100vw - 48px));
-  /* 固定高度（不是 max-height）：切 Tab 时弹窗大小不变，避免高度随内容跳动。 */
-  height: min(760px, 88vh);
   border: 1px solid var(--ds-border-strong);
   border-radius: var(--ds-r-3);
   background: var(--dsb-2);
@@ -2512,8 +2526,8 @@ body {
    相对**最近的滚动容器**定位——最近的那个不滚，sticky 就等于没写，表头随
    仪表盘整体滚动跑出视野（表尾在视口外时更是完全看不到列名）。
    给费率表单独设高度上限，让它真正成为滚动容器，表头才粘得住；
-   上限用 vh 跟着弹窗高度走（弹窗高 min(760px, 88vh)），窄窗不至于把表
-   压成两三行。overscroll-behavior:contain 阻断滚动链——表格滚到底不把
+   上限用 vh 跟着弹窗高度走（弹窗高 80vh），窄窗不至于把表压成两三行。
+   overscroll-behavior:contain 阻断滚动链——表格滚到底不把
    外层仪表盘一起带跑。 */
 .ubTablewrapPricing {
   max-height: min(56vh, 520px);
