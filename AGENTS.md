@@ -116,7 +116,7 @@ in-process DSH host 又不带桌面运行时（UI 组件加载不全）。双层
 - **已接入的宿主能力（均为特性探测 + 降级）**：会话跳转（`ctx.uiWorkspace.openSession` 新代 / `ctx.sessions.open` 老代，见 `src/client/session-navigation.ts`）、`/usage` 对话内命令（`ctx.commandUi.register`，见 `src/client/usage-command.ts`）、低谷任务队列（`sessionController`，见 `src/task-queue.ts`）。取服务一律走 `ctx.get()`（免 inject）——老宿主没有这些服务，声明成注入依赖会挂起等它、卡住整个 web 启动。
 - **DSH Community Market 目录（Path A）**：`catalog/catalog-source.json` + `catalog/v1/plugins.json`，由 `.github/workflows/pages.yml` 发到 GitHub Pages；本地/CI 用 `node scripts/check-catalog.mjs` 校验（strict schema：多余字段会让整个来源被市场拒收）。发布时序：**先 npm publish 精确版本，再并入 main 触发 Pages**——目录指向未发布版本时市场安装会 fail-closed（预期行为）。
 
-<!-- SDKWORK-TENANT-IDENTITY-STANDARD: v3 -->
+<!-- SDKWORK-TENANT-IDENTITY-STANDARD: v4 -->
 ## Tenant And Organization Login Scope Is Server-Resolved (API_SPEC §10.4, IAM_SPEC §5.1)
 
 The caller's login scope, tenant, and organization are resolved by the server from the verified
@@ -126,8 +126,8 @@ MUST behave correctly for it. An application MAY be organization-only by IAM log
 
 | Login scope | Verified token claims | Resolved `organization_id` | Data rule |
 | --- | --- | --- | --- |
-| `TENANT` | `login_scope = "TENANT"`, organization absent or `0` | sentinel `0` | only tenant-level rows (`organization_id = 0`); never every organization — except an explicitly declared cross-scope analytics read model (API_SPEC §10.4.1) |
-| `ORGANIZATION` | `login_scope = "ORGANIZATION"`, positive `organization_id` bound to tenant/user membership | that organization id | only that organization's rows inside the verified tenant; never the sentinel or another organization |
+| `TENANT` | `login_scope = "TENANT"`, organization absent or `0` | sentinel `0` (tenant-global bucket shared by every user of the tenant) | tenant-global rows (`organization_id = 0`) only; never every organization — except an explicitly declared cross-scope analytics read model (API_SPEC §10.4.1) |
+| `ORGANIZATION` | `login_scope = "ORGANIZATION"`, positive `organization_id` bound to tenant/user membership | that organization id | only that organization's rows inside the verified tenant by default; tenant-global `0` rows only through an explicitly declared, allowlisted fallback (API_SPEC §10.4.2); never another organization |
 
 - The verified `auth_token` decides whether this is a `TENANT` or an `ORGANIZATION` login; the
   matching `access_token` MUST carry the same `login_scope`, `organization_id`, `tenant_id`,
@@ -138,8 +138,9 @@ MUST behave correctly for it. An application MAY be organization-only by IAM log
   id for an `ORGANIZATION` login. Every read, write, uniqueness check, join/CTE/subquery, aggregate,
   cache/idempotency/rate-limit key, queue partition, object-storage prefix, audit record, and
   database seed/initialization MUST bind both `tenant_id` and this organization scope. A
-  NULL-optional predicate, a widening to all organizations, or a fallback to a default
-  organization is a defect. A target organization id in a path/body is a resource identifier
+  NULL-optional predicate, a widening to all organizations, or an implicit fallback to a
+  default organization or the tenant-global bucket is a defect. A target organization id in a
+  path/body is a resource identifier
   authorized against the resolved scope, never an ambient selector; mismatches fail `40304`.
 - A `TENANT` login is tenant-level isolation, not an unscoped admin credential. An operation
   contractually bound to one non-zero organization MUST reject a `TENANT` request with `40304`
@@ -150,6 +151,13 @@ MUST behave correctly for it. An application MAY be organization-only by IAM log
   row of its verified tenant while an `ORGANIZATION` login still binds only its own organization;
   the tenant predicate is always bound and no other operation inherits the exception. Any read or
   write not registered there follows the sentinel rule above.
+- Tenant-global sharing and fallback: `organization_id = 0` is the tenant-global bucket shared by
+  all users of the verified tenant, not a private scope for a `TENANT` login. An `ORGANIZATION`
+  login MUST NOT include `0` rows (`IN (:organization_id, 0)`, `= :organization_id OR = 0`,
+  or any equivalent predicate) unless the owning module/API contract explicitly declares the
+  fallback in an allowlisted domain under `API_SPEC.md` §10.4.2: payment, storage, SMS, email,
+  model pricing, base data. Routing resources (account groups, upstream accounts, credentials,
+  membership, quotas) are never fallback domains. Absence of a declaration means no fallback.
 - Frontend: when the application login policy permits both scopes, the same page/service MUST work
   in both without sending its own tenant or organization as request context. A client MUST NOT
   decode a JWT to obtain scope, hard-code an organization id, pick the first membership, or append
@@ -171,7 +179,7 @@ MUST behave correctly for it. An application MAY be organization-only by IAM log
   defect.
 
 Authority (load only the section the current task reaches):
-`../../../sdkwork-specs/API_SPEC.md` §10.4-10.6, `../../../sdkwork-specs/IAM_SPEC.md` §5.1,
+`../../../sdkwork-specs/API_SPEC.md` §10.4-10.6 (including §10.4.1 and §10.4.2), `../../../sdkwork-specs/IAM_SPEC.md` §5.1,
 `../../../sdkwork-specs/DATABASE_SPEC.md` §16, `../../../sdkwork-specs/FRONTEND_SPEC.md` §6.
 
 Verification (from the repository root):
@@ -185,4 +193,4 @@ node ../../../sdkwork-specs/tools/sync-agent-tenant-identity-standard.mjs --root
 The first fails when a protected contract declares a current-tenant selector, the second when an
 executable SQL predicate makes tenant/organization scope optional or nullable, and the third when
 this block is out of date.
-<!-- /SDKWORK-TENANT-IDENTITY-STANDARD: v3 -->
+<!-- /SDKWORK-TENANT-IDENTITY-STANDARD: v4 -->
